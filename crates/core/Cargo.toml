@@ -1,0 +1,12 @@
+[package]
+name = "pdf2audio-core"
+description = "Turns document bytes into clean, speakable chapters and sentences."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
