@@ -1,0 +1,17 @@
+{
+  "name": "pdf2audio",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "packageManager": "pnpm@12.8.1",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build:wasm": "wasm-pack build crates/core-wasm --target web --release --out-name core --scope pdf2audio",
+    "build": "pnpm build:wasm && pnpm --filter web build && pnpm check:dist",
+    "check:dist": "node scripts/check-dist.mjs",
+    "dev": "pnpm build:wasm && pnpm --filter web dev",
+    "preview": "pnpm --filter web preview",
+    "test": "cargo test --workspace && node --test scripts/*.test.mjs && pnpm --filter web test"
+  }
+}
