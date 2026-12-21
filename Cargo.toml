@@ -16,3 +16,10 @@ unsafe_code = "deny"
 opt-level = "s"
 lto = true
 codegen-units = 1
+
+# Full debug info makes linking the slowest part of a test run. Backtraces only need line numbers.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
