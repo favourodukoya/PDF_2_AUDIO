@@ -15,7 +15,16 @@ pnpm --filter web lint
 pnpm test
 ```
 
-CI runs the same checks, along with WebAssembly tests, coverage and dependency audits.
+CI runs the same checks, along with WebAssembly tests, coverage, dependency audits and a minute of
+fuzzing per target. Fuzzing needs Linux or macOS and a nightly compiler:
+
+```sh
+cargo install cargo-fuzz
+cd crates/core
+cargo +nightly fuzz run any_file     # or: archives
+```
+
+If it finds a crash, add the input as a test in `crates/core/tests/formats/hostile.rs` with the fix.
 
 ## Conventions
 

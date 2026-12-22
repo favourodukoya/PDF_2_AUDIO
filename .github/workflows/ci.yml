@@ -57,6 +57,35 @@ jobs:
           path: web/dist
           if-no-files-found: error
 
+  # A short run on every push catches parsers that crash or hang on damaged files.
+  fuzz:
+    name: Fuzz ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [any_file, archives]
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install nightly --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/core/fuzz
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz
+      # The target is spelled out because the prebuilt cargo-fuzz would pick the one it was built for.
+      - run: >
+          cargo +nightly fuzz run ${{ matrix.target }} --target x86_64-unknown-linux-gnu
+          -- -max_total_time=60 -timeout=10 -max_len=65536
+        working-directory: crates/core
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: fuzz-${{ matrix.target }}
+          path: crates/core/fuzz/artifacts
+
   audit:
     name: Dependency audit
     runs-on: ubuntu-latest
