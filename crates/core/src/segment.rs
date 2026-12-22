@@ -5,7 +5,8 @@ use crate::model::{FOOTNOTE_MARK, SentenceKind};
 /// Abbreviations that are always followed by more of the same sentence.
 const NEVER_LAST: &[&str] = &[
     "dr", "mr", "mrs", "ms", "prof", "rev", "gen", "sen", "rep", "capt", "lt", "col", "sgt", "st",
-    "hon", "e.g", "i.e", "cf", "viz", "vs", "messrs",
+    "hon", "mt", "gov", "maj", "cmdr", "adm", "brig", "cpl", "pvt", "supt", "fr", "mme", "mlle",
+    "e.g", "i.e", "cf", "viz", "vs", "messrs",
 ];
 
 /// Abbreviations that belong to the number after them, as in "Fig. 3". Without a number they are
@@ -15,6 +16,9 @@ const BEFORE_NUMBER: &[&str] = &[
     "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec", "mon", "tue", "tues", "wed", "thu",
     "thurs", "fri", "sat", "sun", "approx",
 ];
+
+/// Abbreviations that may or may not end a sentence.
+const SOMETIMES_LAST: &[&str] = &["jr", "sr", "inc", "ltd", "corp", "co", "al", "etc"];
 
 /// Words that show a new sentence has begun after an acronym: "the U.S. He" but not "the U.S. Army".
 const SENTENCE_OPENERS: &[&str] = &[
@@ -45,6 +49,11 @@ pub fn sentences(paragraph: &str, max_chars: usize) -> Vec<String> {
         while let Some((_, c)) = chars.next_if(|&(_, c)| is_terminator(c)) {
             end += c.len_utf8();
         }
+        // Many books print an ellipsis as ". . ."
+        while is_spaced_dot(&paragraph[end..]) {
+            chars.nth(1);
+            end += " .".len();
+        }
         let terminators = &paragraph[at..end];
         while let Some((_, c)) = chars.next_if(|&(_, c)| is_closer(c)) {
             end += c.len_utf8();
@@ -56,6 +65,11 @@ pub fn sentences(paragraph: &str, max_chars: usize) -> Vec<String> {
     }
     pieces.extend(break_up(&paragraph[start..], max_chars));
     pieces
+}
+
+fn is_spaced_dot(text: &str) -> bool {
+    text.strip_prefix(" .")
+        .is_some_and(|rest| !rest.starts_with(char::is_alphanumeric))
 }
 
 fn is_terminator(c: char) -> bool {
@@ -102,19 +116,26 @@ fn ends_sentence(before: &str, terminators: &str, after: &str) -> bool {
         return false;
     }
     if BEFORE_NUMBER.contains(&lower.as_str()) {
-        return !next
-            .trim_start_matches(['$', '\u{A3}', '\u{20AC}'])
-            .starts_with(char::is_numeric);
+        let next = next.trim_start_matches(['$', '\u{A3}', '\u{20AC}']);
+        return !next.starts_with(char::is_numeric) && !is_roman_numeral(next);
     }
     let is_first_word = before.trim().len() == word.len();
     if is_first_word && is_list_number(word) {
         return false;
     }
-    if is_acronym(word) && !matches!(lower.as_str(), "a.m" | "p.m") {
+    let is_undecided = SOMETIMES_LAST.contains(&lower.as_str())
+        || (is_acronym(word) && !matches!(lower.as_str(), "a.m" | "p.m"));
+    if is_undecided {
         let next = next.trim_end_matches(|c: char| !c.is_alphanumeric());
         return SENTENCE_OPENERS.contains(&next.to_lowercase().as_str());
     }
     true
+}
+
+/// Leaves out "I", which is far more often the pronoun: "I said no. I left."
+fn is_roman_numeral(word: &str) -> bool {
+    let word = word.trim_end_matches(|c: char| !c.is_alphanumeric());
+    word != "I" && !word.is_empty() && word.chars().all(|c| "IVXLC".contains(c))
 }
 
 /// A person's initial, as in "J. Smith". A lone "I" is far more often the pronoun.
@@ -280,6 +301,10 @@ mod tests {
             "1. Introduction",
             "Visit example.com today.",
             "It cost approx. $1,200 on Mon. 3 May.",
+            "They climbed Mt. Everest with Mme. Curie.",
+            "Smith et al. (2020) and Acme Inc. Holdings agree.",
+            "See Ch. IV. and Vol. II for more.",
+            "I thought . . . maybe we could go.",
         ] {
             assert_eq!(split(text), [text]);
         }
@@ -303,6 +328,19 @@ mod tests {
         assert_eq!(
             split("The report\u{2026} It was long."),
             ["The report\u{2026}", "It was long."]
+        );
+    }
+
+    #[test]
+    fn splits_after_suffixes_and_spaced_ellipses_that_end_a_sentence() {
+        assert_eq!(
+            split("I met Smith Jr. He left . . . Then I said no. I left."),
+            [
+                "I met Smith Jr.",
+                "He left . . .",
+                "Then I said no.",
+                "I left."
+            ]
         );
     }
 

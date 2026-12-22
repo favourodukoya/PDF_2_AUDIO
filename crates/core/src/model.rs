@@ -15,6 +15,7 @@ pub struct Document {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Cover {
     pub mime: String,
+    #[serde(with = "serde_bytes")]
     pub bytes: Vec<u8>,
 }
 

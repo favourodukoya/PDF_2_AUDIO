@@ -2,7 +2,7 @@ use std::io::{Cursor, Read};
 
 use zip::ZipArchive;
 
-use crate::{error::IngestError, normalize::decode_text};
+use crate::{error::IngestError, formats::docx::is_main_part, normalize::decode_text};
 
 /// How much of a text file to look at when deciding what it is.
 const SNIFF_BYTES: usize = 4096;
@@ -15,6 +15,19 @@ pub enum Format {
     Html,
     Markdown,
     Text,
+}
+
+impl Format {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Pdf => "pdf",
+            Self::Epub => "epub",
+            Self::Docx => "docx",
+            Self::Html => "html",
+            Self::Markdown => "markdown",
+            Self::Text => "text",
+        }
+    }
 }
 
 /// Identifies a document by its contents. File names lie, so `name_hint` only settles the one
@@ -50,7 +63,11 @@ fn detect_archive(bytes: &[u8]) -> Result<Format, IngestError> {
         || archive.index_for_name("META-INF/container.xml").is_some()
     {
         Ok(Format::Epub)
-    } else if archive.index_for_name("word/document.xml").is_some() {
+    } else if archive
+        .file_names()
+        .flatten()
+        .any(|path| is_main_part(&path))
+    {
         Ok(Format::Docx)
     } else {
         Err(IngestError::Unsupported)
@@ -60,8 +77,9 @@ fn detect_archive(bytes: &[u8]) -> Result<Format, IngestError> {
 fn looks_like_html(head: &str) -> bool {
     let head = head.trim_start().to_ascii_lowercase();
     let has_preamble = head.starts_with("<?xml") || head.starts_with("<!--");
-    head.starts_with("<!doctype html")
-        || head.starts_with("<html")
+    ["<!doctype html", "<html", "<head", "<body"]
+        .iter()
+        .any(|start| head.starts_with(start))
         || (has_preamble && head.contains("<html"))
 }
 
@@ -127,6 +145,8 @@ mod tests {
         for html in [
             "  <!DOCTYPE html><p>hi",
             "<HTML>",
+            "<head><title>x",
+            "<body>",
             "\u{FEFF}<html>",
             "<?xml version=\"1.0\"?>\n<html xmlns=\"x\">",
         ] {

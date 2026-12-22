@@ -51,7 +51,7 @@ fn empty_chapter(title: &str, skip: Option<SkipReason>) -> Chapter {
     }
 }
 
-fn skip_reason(title: &str) -> Option<SkipReason> {
+pub(crate) fn skip_reason(title: &str) -> Option<SkipReason> {
     match title.trim().to_lowercase().as_str() {
         "contents" | "table of contents" => Some(SkipReason::TableOfContents),
         "references" | "bibliography" | "works cited" | "notes" => Some(SkipReason::References),

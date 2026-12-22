@@ -13,7 +13,10 @@ pub mod segment;
 
 use assemble::assemble;
 use detect::{Format, detect};
-use formats::text::parse_text;
+use formats::{
+    docx::parse_docx, epub::parse_epub, html::parse_html, markdown::parse_markdown,
+    text::parse_text,
+};
 
 pub use error::IngestError;
 pub use limits::Limits;
@@ -37,7 +40,11 @@ pub fn ingest(
     }
     let raw = match detect(bytes, name_hint)? {
         Format::Text => parse_text(bytes)?,
-        Format::Pdf | Format::Epub | Format::Docx | Format::Html | Format::Markdown => {
+        Format::Html => parse_html(bytes)?,
+        Format::Markdown => parse_markdown(bytes)?,
+        Format::Epub => parse_epub(bytes, limits)?,
+        Format::Docx => parse_docx(bytes, limits)?,
+        Format::Pdf => {
             return Err(IngestError::Unsupported);
         }
     };

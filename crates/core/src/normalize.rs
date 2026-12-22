@@ -1,4 +1,3 @@
-use encoding_rs::{Encoding, WINDOWS_1252};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::error::IngestError;
@@ -8,18 +7,71 @@ const SOFT_HYPHEN: char = '\u{AD}';
 /// Decodes a text file. Old text files are rarely labelled, so anything that isn't valid Unicode
 /// is assumed to be Windows-1252, the most common legacy encoding for English.
 pub fn decode_text(bytes: &[u8]) -> Result<String, IngestError> {
-    if let Some((encoding, _)) = Encoding::for_bom(bytes) {
-        return Ok(encoding.decode(bytes).0.into_owned());
+    if has_byte_order_mark(bytes) {
+        return Ok(decode(bytes));
     }
     // DOS editors ended files with Ctrl-Z.
     let bytes = bytes.strip_suffix(b"\x1a").unwrap_or(bytes);
     if bytes.iter().any(|&byte| is_binary(byte)) {
         return Err(IngestError::Unsupported);
     }
-    Ok(match std::str::from_utf8(bytes) {
-        Ok(text) => text.to_owned(),
-        Err(_) => WINDOWS_1252.decode(bytes).0.into_owned(),
-    })
+    Ok(decode(bytes))
+}
+
+/// Decodes bytes already known to be text, such as a chapter inside an EPUB. A stray control
+/// character there is no reason to refuse the whole book.
+pub fn decode(bytes: &[u8]) -> String {
+    if let Some(text) = bytes.strip_prefix(b"\xEF\xBB\xBF") {
+        return String::from_utf8_lossy(text).into_owned();
+    }
+    if let Some(text) = bytes.strip_prefix(b"\xFF\xFE") {
+        return decode_utf16(text, u16::from_le_bytes);
+    }
+    if let Some(text) = bytes.strip_prefix(b"\xFE\xFF") {
+        return decode_utf16(text, u16::from_be_bytes);
+    }
+
+    let text = String::from_utf8_lossy(bytes);
+    let broken = text.matches(char::REPLACEMENT_CHARACTER).count();
+    if broken == 0 {
+        return text.into_owned();
+    }
+    // A damaged Unicode file still has mostly valid accents and quotation marks. In a Windows-1252
+    // file nearly all of them are invalid.
+    let accented = text.chars().filter(|c| !c.is_ascii()).count();
+    if broken * 2 < accented {
+        return text.replace(char::REPLACEMENT_CHARACTER, "");
+    }
+    bytes
+        .iter()
+        .map(|&byte| decode_windows_1252(byte))
+        .collect()
+}
+
+fn has_byte_order_mark(bytes: &[u8]) -> bool {
+    [&b"\xEF\xBB\xBF"[..], b"\xFF\xFE", b"\xFE\xFF"]
+        .iter()
+        .any(|mark| bytes.starts_with(mark))
+}
+
+fn decode_utf16(bytes: &[u8], to_unit: fn([u8; 2]) -> u16) -> String {
+    let units: Vec<u16> = bytes.as_chunks().0.iter().copied().map(to_unit).collect();
+    String::from_utf16_lossy(&units)
+}
+
+/// Windows-1252 matches Unicode except for these 32 places, which hold curly quotes and dashes.
+fn decode_windows_1252(byte: u8) -> char {
+    const FROM_0X80: [char; 32] = [
+        '\u{20AC}', '\u{81}', '\u{201A}', '\u{192}', '\u{201E}', '\u{2026}', '\u{2020}',
+        '\u{2021}', '\u{2C6}', '\u{2030}', '\u{160}', '\u{2039}', '\u{152}', '\u{8D}', '\u{17D}',
+        '\u{8F}', '\u{90}', '\u{2018}', '\u{2019}', '\u{201C}', '\u{201D}', '\u{2022}', '\u{2013}',
+        '\u{2014}', '\u{2DC}', '\u{2122}', '\u{161}', '\u{203A}', '\u{153}', '\u{9D}', '\u{17E}',
+        '\u{178}',
+    ];
+    match byte {
+        0x80..=0x9F => FROM_0X80[usize::from(byte - 0x80)],
+        _ => char::from(byte),
+    }
 }
 
 fn is_binary(byte: u8) -> bool {
@@ -128,8 +180,16 @@ mod tests {
     #[test]
     fn falls_back_to_windows_1252() {
         assert_eq!(
-            decode_text(b"\x93Hi\x94 caf\xE9").unwrap(),
-            "\u{201C}Hi\u{201D} café"
+            decode_text(b"\x93Hi\x94 caf\xE9 \x80\x9F").unwrap(),
+            "\u{201C}Hi\u{201D} café \u{20AC}\u{178}"
+        );
+    }
+
+    #[test]
+    fn forgives_a_few_broken_bytes_in_unicode_text() {
+        assert_eq!(
+            decode_text(b"It\xE2\x80\x99s caf\xC3\xA9.\xE2\x80").unwrap(),
+            "It\u{2019}s caf\u{E9}."
         );
     }
 
